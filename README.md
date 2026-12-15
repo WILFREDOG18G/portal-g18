@@ -16,7 +16,7 @@ Propinas y Eventuales se incorporan en la siguiente etapa. Mientras tanto siguen
 | `index.html`, `app.js`, `styles.css` | La app. Es estática, sin paso de compilación, e instalable en el celular. |
 | `config.js` | URL del proyecto de Supabase y clave **pública**. |
 | `vercel.json` | Encabezados de seguridad para la publicación en Vercel. |
-| `supabase/sql/` | Esquema, seguridad por unidad, flujo de aprobación y datos iniciales. Ya están aplicados. |
+| `supabase/sql/` | SQL de referencia. El esquema completo, la seguridad por unidad y el flujo de aprobación están en el historial de migraciones del proyecto de Supabase (`portal_g18_01` a `portal_g18_05`). |
 | `supabase/functions/usuarios/` | Función del servidor que crea usuarios y restablece contraseñas. |
 
 ## Seguridad
