@@ -1,6 +1,6 @@
 // =====================================================================
 // PORTAL G18 · Grupo Dieciocho · Aplicación (versión Supabase)
-// Módulos de esta versión: acceso, inicio, caja menuda, aprobaciones y usuarios.
+// Módulos de esta versión: acceso, inicio, caja menuda, eventuales, aprobaciones y usuarios.
 // =====================================================================
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 import { SUPABASE_URL, SUPABASE_KEY, VERSION } from './config.js';
@@ -33,6 +33,8 @@ const ts = (iso) => iso ? new Intl.DateTimeFormat('es-PA', { timeZone: 'America/
 const ROL = { gg: 'Gerencia General', adm: 'Administración', gerente: 'Gerente de unidad' };
 const ESTADO = { vacio: 'Sin registros', borrador: 'En preparación', revision: 'En aprobación', enviado: 'Aprobado · enviado' };
 const chip = (e) => `<span class="chip ${e}">${ESTADO[e]}</span>`;
+const MODULOS = { caja: { t: 'Caja menuda', tabla: 'caja_items' }, eventuales: { t: 'Eventuales', tabla: 'eventuales_items' } };
+const VISTAS = ['inicio', 'caja', 'eventuales', 'aprobaciones', 'usuarios'];
 
 let tt;
 function toast(m, ms = 3600) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), ms); }
@@ -56,7 +58,7 @@ async function q(p) { const { data, error } = await p; if (error) throw error; r
 const S = {
   user: null, me: null, unidades: [], dir: new Map(),
   unidad: null, semana: lunes(hoy()), vista: 'inicio',
-  caja: null, recovery: false,
+  rep: null, recovery: false,
 };
 const esAdmin = () => ['gg', 'adm'].includes(S.me?.rol);
 const nombre = (id) => (id && S.dir.get(id)?.nombre) || '—';
@@ -88,7 +90,7 @@ async function cargarPerfil() {
     const guard = localStorage.getItem('g18.unidad');
     S.unidad = S.me.unidad || (U(guard) ? guard : misUnidades()[0]?.codigo) || null;
     const h = location.hash.replace('#', '');
-    S.vista = ['inicio', 'caja', 'aprobaciones', 'usuarios'].includes(h) ? h : 'inicio';
+    S.vista = VISTAS.includes(h) ? h : 'inicio';
     tiempoReal();
     render();
   } catch (e) { pantallaError(e); }
@@ -96,7 +98,7 @@ async function cargarPerfil() {
 
 window.addEventListener('hashchange', () => {
   const h = location.hash.replace('#', '');
-  if (S.me && h && h !== S.vista && ['inicio', 'caja', 'aprobaciones', 'usuarios'].includes(h)) { S.vista = h; render(); }
+  if (S.me && h && h !== S.vista && VISTAS.includes(h)) { S.vista = h; render(); }
 });
 
 let canal, tRT;
@@ -106,6 +108,7 @@ function tiempoReal() {
   canal = sb.channel('g18')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'reportes' }, al)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'caja_items' }, al)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'eventuales_items' }, al)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'aprobaciones' }, al)
     .subscribe();
 }
@@ -178,11 +181,11 @@ function pantallaError(e) {
     <div class="row"><button class="p" onclick="location.reload()">Reintentar</button><button id="sX">Salir</button></div></div></main>`;
   $('#sX').onclick = salir;
 }
-async function salir() { try { await sb.auth.signOut(); } catch {} S.user = null; S.me = null; S.caja = null; S.semana = lunes(hoy()); S.vista = 'inicio'; proveedores = null; location.hash = ''; pantallaLogin(); }
+async function salir() { try { await sb.auth.signOut(); } catch {} S.user = null; S.me = null; S.rep = null; S.semana = lunes(hoy()); S.vista = 'inicio'; proveedores = null; personas = null; location.hash = ''; pantallaLogin(); }
 
 // ---------- Marco general ----------
 function marco(contenido) {
-  const tabs = [['inicio', 'Inicio'], ['caja', 'Caja menuda']];
+  const tabs = [['inicio', 'Inicio'], ['caja', 'Caja menuda'], ['eventuales', 'Eventuales']];
   if (esAdmin()) tabs.push(['aprobaciones', 'Aprobaciones'], ['usuarios', 'Usuarios']);
   return `<header class="top"><div class="in">
       <div class="brand"><div class="logo">G18</div><div><b>Portal G18</b><span>Administración</span></div></div>
@@ -208,6 +211,7 @@ async function render(silencioso) {
     if (!silencioso) $('#app').innerHTML = marco('<p class="mut">Cargando…</p>');
     let html = '';
     if (S.vista === 'caja') html = await vistaCaja();
+    else if (S.vista === 'eventuales') html = await vistaEventuales();
     else if (S.vista === 'aprobaciones' && esAdmin()) html = await vistaAprobaciones();
     else if (S.vista === 'usuarios' && esAdmin()) html = await vistaUsuarios();
     else { S.vista = 'inicio'; html = await vistaInicio(); }
@@ -243,61 +247,90 @@ function enlazarSelectores() {
 async function vistaInicio() {
   const act = lunes(hoy()), ant = addD(act, -7);
   const us = misUnidades();
-  const reps = await q(sb.from('v_reportes').select('id,modulo,unidad,semana,estado,total,aprobado_gg,aprobado_adm')
-    .eq('modulo', 'caja').in('semana', [ant, act]));
+  const reps = await q(sb.from('v_reportes').select('id,modulo,unidad,semana,estado,total')
+    .in('modulo', ['caja', 'eventuales']).in('semana', [ant, act]));
   const pend = esAdmin() ? await q(sb.from('v_reportes').select('id').eq('estado', 'revision')) : [];
-  const fila = (u, k) => {
-    const r = reps.find((x) => x.unidad === u.codigo && x.semana === k);
+  const fila = (u, m, k) => {
+    const r = reps.find((x) => x.unidad === u.codigo && x.modulo === m && x.semana === k);
     const e = r ? r.estado : 'vacio';
-    return `<tr class="click" data-u="${u.codigo}" data-k="${k}"><td data-l="Semana">${semanaTxt(k)}</td><td data-l="Estado">${chip(e)}</td><td class="n" data-l="Total">${r ? fm(r.total) : '—'}</td></tr>`;
+    return `<tr class="click" data-u="${u.codigo}" data-m="${m}" data-k="${k}"><td data-l="Módulo">${MODULOS[m].t}</td><td data-l="Semana">${semanaTxt(k)}</td><td data-l="Estado">${chip(e)}</td><td class="n" data-l="Total">${r ? fm(r.total) : '—'}</td></tr>`;
   };
   return `<div class="grid">
     <div class="row"><div><h1>Hola, ${esc(S.me.nombre.split(' ')[0])}</h1><p class="mut">${new Intl.DateTimeFormat('es-PA', { timeZone: 'America/Panama', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</p></div></div>
     ${esAdmin() && pend.length ? `<button class="note" id="irAp" style="text-align:start;min-height:0;border-width:0 0 0 3px"><b>${pend.length} reporte${pend.length > 1 ? 's' : ''} esperando aprobación.</b> Ver aprobaciones →</button>` : ''}
-    <div class="grid g2">${us.map((u) => `<section class="card"><div class="row"><h2>${esc(u.nombre)}</h2><span class="sp"></span><span class="mut sm">Caja menuda · fondo ${fm(u.caja_presupuesto)}</span></div>
-      <table class="stack" style="margin-top:8px"><tbody>${fila(u, act)}${fila(u, ant)}</tbody></table></section>`).join('')}</div>
-    <p class="mut sm">Propinas y Eventuales siguen por ahora en el portal de Google; se incorporan aquí en la siguiente etapa.</p></div>`;
+    <div class="grid g2">${us.map((u) => `<section class="card"><div class="row"><h2>${esc(u.nombre)}</h2><span class="sp"></span><span class="mut sm">Fondo de caja ${fm(u.caja_presupuesto)}</span></div>
+      <table class="stack" style="margin-top:8px"><tbody>${fila(u, 'caja', act)}${fila(u, 'caja', ant)}${fila(u, 'eventuales', act)}${fila(u, 'eventuales', ant)}</tbody></table></section>`).join('')}</div></div>`;
 }
 enlazar.inicio = () => {
-  $$('tr[data-u]').forEach((t) => (t.onclick = () => { S.unidad = t.dataset.u; S.semana = t.dataset.k; S.vista = 'caja'; location.hash = 'caja'; render(); }));
+  $$('tr[data-u]').forEach((t) => (t.onclick = () => { S.unidad = t.dataset.u; S.semana = t.dataset.k; S.vista = t.dataset.m; location.hash = S.vista; render(); }));
   $('#irAp') && ($('#irAp').onclick = () => { S.vista = 'aprobaciones'; location.hash = 'aprobaciones'; render(); });
 };
 
-// ---------- Caja menuda ----------
-async function cargarCaja() {
-  const rep = await q(sb.from('v_reportes').select('*').eq('modulo', 'caja').eq('unidad', S.unidad).eq('semana', S.semana).maybeSingle());
+// ---------- Reporte semanal (común a todos los módulos) ----------
+async function cargarRep(m, orden) {
+  const rep = await q(sb.from('v_reportes').select('*').eq('modulo', m).eq('unidad', S.unidad).eq('semana', S.semana).maybeSingle());
   let items = [], hist = [], firmas = [];
   if (rep) {
+    let qi = sb.from(MODULOS[m].tabla).select('*').eq('reporte_id', rep.id);
+    orden.forEach((o) => (qi = qi.order(o)));
     [items, hist, firmas] = await Promise.all([
-      q(sb.from('caja_items').select('*').eq('reporte_id', rep.id).order('fecha').order('creado_en')),
+      q(qi),
       q(sb.from('historial').select('*').eq('reporte_id', rep.id).order('en')),
       q(sb.from('aprobaciones').select('*').eq('reporte_id', rep.id)),
     ]);
   }
-  S.caja = { rep, items, hist, firmas };
-  return S.caja;
+  S.rep = { m, rep, items, hist, firmas };
+  return S.rep;
 }
-const estadoCaja = () => S.caja?.rep?.estado || 'vacio';
-const editable = () => ['vacio', 'borrador'].includes(estadoCaja()) && (esAdmin() || S.me.unidad === S.unidad);
+const estado = () => S.rep?.rep?.estado || 'vacio';
+const editable = () => ['vacio', 'borrador'].includes(estado()) && (esAdmin() || S.me.unidad === S.unidad);
+const firmo = (n) => S.rep.firmas.find((f) => f.nivel === n);
+const totalItems = () => r2(S.rep.items.reduce((s, i) => s + num(S.rep.m === 'caja' ? i.monto : i.total), 0));
+async function idReporte() {
+  return S.rep.rep?.id || q(sb.rpc('abrir_reporte', { p_modulo: S.rep.m, p_unidad: S.unidad, p_semana: S.semana }));
+}
 
-async function vistaCaja() {
-  if (!S.unidad) return '<div class="card">No tiene una unidad asignada.</div>';
-  const { rep, items, hist, firmas } = await cargarCaja();
-  const uni = U(S.unidad), e = estadoCaja(), b = num(uni?.caja_presupuesto);
-  const t = r2(items.reduce((s, i) => s + num(i.monto), 0)), saldo = r2(b - t);
-  const ed = editable();
-  const firmo = (n) => firmas.find((f) => f.nivel === n);
-  const puedoFirmar = e === 'revision' && esAdmin() && !firmo(S.me.rol);
-  const porPago = {};
-  items.forEach((i) => (porPago[i.forma_pago] = r2((porPago[i.forma_pago] || 0) + num(i.monto))));
-  const fuera = (f) => f < S.semana || f > addD(S.semana, 6);
-
-  return `<div class="grid">
-    <div class="row"><h1>Caja menuda</h1><span class="sp"></span>${selectorUnidad()}${selectorSemana()}</div>
+function encabezado(titulo) {
+  const { rep } = S.rep, e = estado();
+  return `<div class="row"><h1>${titulo}</h1><span class="sp"></span>${selectorUnidad()}${selectorSemana()}</div>
     <div class="row">${chip(e)}${rep?.solicitado_en ? `<span class="mut sm">Solicitado por ${esc(nombre(rep.solicitado_por))} · ${ts(rep.solicitado_en)}</span>` : ''}</div>
     ${rep?.nota_devolucion && e === 'borrador' ? `<p class="note bad"><b>Devuelto para corrección:</b> ${esc(rep.nota_devolucion)}</p>` : ''}
     ${e === 'enviado' ? `<p class="note ok">Aprobado por Gerencia General y Administración el ${ts(rep.enviado_en)}. El reporte quedó cerrado.</p>` : ''}
-    ${e === 'revision' && !esAdmin() ? '<p class="note">En aprobación: no se puede modificar mientras Gerencia General y Administración lo revisan.</p>' : ''}
+    ${e === 'revision' && !esAdmin() ? '<p class="note">En aprobación: no se puede modificar mientras Gerencia General y Administración lo revisan.</p>' : ''}`;
+}
+function seccionAprobacion() {
+  const { rep, items, hist } = S.rep, e = estado(), ed = editable();
+  const puedoFirmar = e === 'revision' && esAdmin() && !firmo(S.me.rol);
+  return `<section class="card grid"><h2>Aprobación</h2>
+      <div class="firmas">
+        <div class="firma ${rep?.solicitado_en ? 'si' : ''}"><span class="mut xs">Gerente de unidad</span><b>${rep?.solicitado_en ? esc(nombre(rep.solicitado_por)) : 'Pendiente de enviar'}</b>${rep?.solicitado_en ? `<span class="mut xs">${ts(rep.solicitado_en)}</span>` : ''}</div>
+        ${['gg', 'adm'].map((n) => { const f = firmo(n); return `<div class="firma ${f ? 'si' : ''}"><span class="mut xs">${ROL[n]}</span><b>${f ? 'Aprobado · ' + esc(nombre(f.por)) : 'Pendiente'}</b>${f ? `<span class="mut xs">${ts(f.en)}</span>` : ''}</div>`; }).join('')}
+      </div>
+      <div class="row">
+        ${ed && items.length ? '<button class="p" id="bSol">Enviar a aprobación</button>' : ''}
+        ${puedoFirmar ? `<button class="ok" id="bApr">Aprobar como ${ROL[S.me.rol]}</button><button class="d" id="bDev">Devolver al gerente</button>` : ''}
+        ${e === 'revision' && esAdmin() && firmo(S.me.rol) ? `<span class="mut sm">Usted ya aprobó. Falta ${firmo('gg') ? 'Administración' : 'Gerencia General'}.</span>` : ''}
+        <span class="sp"></span>${items.length ? `<button id="bPdf">${e === 'enviado' ? 'Descargar PDF para imprimir' : 'Descargar PDF'}</button>` : ''}</div>
+    </section>
+    ${hist.length ? `<section class="card"><h2>Historial</h2><ul class="hist" style="margin-top:10px">${hist.map((h) => `<li><time>${ts(h.en)}</time><span>${esc(h.accion)}${h.por ? ` <span class="mut">· ${esc(nombre(h.por))}</span>` : ''}</span></li>`).join('')}</ul></section>` : ''}`;
+}
+function enlazarAprobacion(pdf) {
+  $('#bSol') && ($('#bSol').onclick = solicitar);
+  $('#bApr') && ($('#bApr').onclick = aprobar);
+  $('#bDev') && ($('#bDev').onclick = devolver);
+  $('#bPdf') && ($('#bPdf').onclick = pdf);
+}
+
+// ---------- Caja menuda ----------
+async function vistaCaja() {
+  if (!S.unidad) return '<div class="card">No tiene una unidad asignada.</div>';
+  const { items } = await cargarRep('caja', ['fecha', 'creado_en']);
+  const uni = U(S.unidad), b = num(uni?.caja_presupuesto);
+  const t = totalItems(), saldo = r2(b - t), ed = editable();
+  const porPago = {};
+  items.forEach((i) => (porPago[i.forma_pago] = r2((porPago[i.forma_pago] || 0) + num(i.monto))));
+  const fuera = (f) => f < S.semana || f > addD(S.semana, 6);
+  return `<div class="grid">${encabezado('Caja menuda')}
     <div class="kpis">
       <div class="kpi hero"><span>Total reembolso</span><b>${fm(t)}</b></div>
       <div class="kpi"><span>${saldo < 0 ? 'Excedente' : 'Fondo a favor'}</span><b class="${saldo < 0 ? 'bad' : ''}">${fm(Math.abs(saldo))}</b></div>
@@ -312,30 +345,16 @@ async function vistaCaja() {
         <p class="mut sm" style="margin-top:8px">${Object.entries(porPago).sort((a, b) => b[1] - a[1]).map(([k, v]) => `${esc(k)}: ${fm(v)}`).join(' · ')}</p>`
         : `<div class="empty">Aún no hay documentos registrados en esta semana.${ed ? '<br>Puede ir registrándolos día a día; todo queda guardado al instante.' : ''}</div>`}
     </section>
-    <section class="card grid"><h2>Aprobación</h2>
-      <div class="firmas">
-        <div class="firma ${rep?.solicitado_en ? 'si' : ''}"><span class="mut xs">Gerente de unidad</span><b>${rep?.solicitado_en ? esc(nombre(rep.solicitado_por)) : 'Pendiente de enviar'}</b>${rep?.solicitado_en ? `<span class="mut xs">${ts(rep.solicitado_en)}</span>` : ''}</div>
-        ${['gg', 'adm'].map((n) => { const f = firmo(n); return `<div class="firma ${f ? 'si' : ''}"><span class="mut xs">${ROL[n]}</span><b>${f ? 'Aprobado · ' + esc(nombre(f.por)) : 'Pendiente'}</b>${f ? `<span class="mut xs">${ts(f.en)}</span>` : ''}</div>`; }).join('')}
-      </div>
-      <div class="row">
-        ${ed && items.length ? '<button class="p" id="bSol">Enviar a aprobación</button>' : ''}
-        ${puedoFirmar ? `<button class="ok" id="bApr">Aprobar como ${ROL[S.me.rol]}</button><button class="d" id="bDev">Devolver al gerente</button>` : ''}
-        ${e === 'revision' && esAdmin() && firmo(S.me.rol) ? `<span class="mut sm">Usted ya aprobó. Falta ${firmo('gg') ? 'Administración' : 'Gerencia General'}.</span>` : ''}
-        <span class="sp"></span>${items.length ? `<button id="bPdf">${e === 'enviado' ? 'Descargar PDF para imprimir' : 'Descargar PDF'}</button>` : ''}</div>
-    </section>
-    ${hist.length ? `<section class="card"><h2>Historial</h2><ul class="hist" style="margin-top:10px">${hist.map((h) => `<li><time>${ts(h.en)}</time><span>${esc(h.accion)}${h.por ? ` <span class="mut">· ${esc(nombre(h.por))}</span>` : ''}</span></li>`).join('')}</ul></section>` : ''}
+    ${seccionAprobacion()}
   </div>`;
 }
 
 enlazar.caja = () => {
   enlazarSelectores();
   $('#bAdd') && ($('#bAdd').onclick = () => dlgDoc());
-  $$('[data-ed]').forEach((b) => (b.onclick = () => dlgDoc(S.caja.items.find((i) => i.id === b.dataset.ed))));
-  $$('[data-del]').forEach((b) => (b.onclick = () => borrarDoc(S.caja.items.find((i) => i.id === b.dataset.del))));
-  $('#bSol') && ($('#bSol').onclick = solicitar);
-  $('#bApr') && ($('#bApr').onclick = aprobar);
-  $('#bDev') && ($('#bDev').onclick = devolver);
-  $('#bPdf') && ($('#bPdf').onclick = pdfCaja);
+  $$('[data-ed]').forEach((b) => (b.onclick = () => dlgDoc(S.rep.items.find((i) => i.id === b.dataset.ed))));
+  $$('[data-del]').forEach((b) => (b.onclick = () => borrarDoc(S.rep.items.find((i) => i.id === b.dataset.del))));
+  enlazarAprobacion(pdfCaja);
 };
 
 // Diálogo genérico
@@ -387,11 +406,7 @@ async function dlgDoc(it) {
     $('#dG', d).disabled = true;
     try {
       if (it) await q(sb.from('caja_items').update(fila).eq('id', it.id).select('id'));
-      else {
-        let id = S.caja.rep?.id;
-        if (!id) id = await q(sb.rpc('abrir_reporte', { p_modulo: 'caja', p_unidad: S.unidad, p_semana: S.semana }));
-        await q(sb.from('caja_items').insert({ ...fila, reporte_id: id }).select('id'));
-      }
+      else await q(sb.from('caja_items').insert({ ...fila, reporte_id: await idReporte() }).select('id'));
       d.close(); toast(it ? 'Documento actualizado' : 'Documento guardado'); proveedores = null; render(true);
     } catch (e) { $('#dG', d).disabled = false; toast(msgError(e)); }
   };
@@ -403,16 +418,18 @@ async function borrarDoc(it) {
   catch (e) { toast(msgError(e)); }
 }
 
+// ---------- Acciones del flujo (comunes) ----------
 async function solicitar() {
-  const t = S.caja.items.reduce((s, i) => s + num(i.monto), 0);
-  if (!await confirmar('Enviar a aprobación', `Se enviará la caja menuda de <b>${esc(U(S.unidad).nombre)}</b>, semana ${semanaTxt(S.semana)}, por <b>${fm(t)}</b> (${S.caja.items.length} documentos).<br><br>Mientras esté en aprobación no se podrá modificar.`, 'Enviar')) return;
-  try { await q(sb.rpc('solicitar_aprobacion', { p_reporte: S.caja.rep.id })); toast('Enviado a Gerencia General y Administración'); render(true); }
+  const t = totalItems(), n = S.rep.items.length, mod = MODULOS[S.rep.m].t;
+  const det = S.rep.m === 'caja' ? `${n} documento${n > 1 ? 's' : ''}` : `${n} persona${n > 1 ? 's' : ''}`;
+  if (!await confirmar('Enviar a aprobación', `Se enviará <b>${mod}</b> de <b>${esc(U(S.unidad).nombre)}</b>, semana ${semanaTxt(S.semana)}, por <b>${fm(t)}</b> (${det}).<br><br>Mientras esté en aprobación no se podrá modificar.`, 'Enviar')) return;
+  try { await q(sb.rpc('solicitar_aprobacion', { p_reporte: S.rep.rep.id })); toast('Enviado a Gerencia General y Administración'); render(true); }
   catch (e) { toast(msgError(e)); }
 }
 async function aprobar() {
-  if (!await confirmar('Aprobar', `Aprobar la caja menuda de <b>${esc(U(S.unidad).nombre)}</b>, semana ${semanaTxt(S.semana)}, por <b>${fm(S.caja.rep.total)}</b> como ${ROL[S.me.rol]}.`, 'Aprobar', 'ok')) return;
+  if (!await confirmar('Aprobar', `Aprobar <b>${MODULOS[S.rep.m].t}</b> de <b>${esc(U(S.unidad).nombre)}</b>, semana ${semanaTxt(S.semana)}, por <b>${fm(S.rep.rep.total)}</b> como ${ROL[S.me.rol]}.`, 'Aprobar', 'ok')) return;
   try {
-    const r = await q(sb.rpc('aprobar', { p_reporte: S.caja.rep.id }));
+    const r = await q(sb.rpc('aprobar', { p_reporte: S.rep.rep.id }));
     toast(r === 'enviado' ? 'Aprobado por ambos. El reporte quedó cerrado y enviado a Administración.' : 'Aprobado. Falta la otra firma.', 5000);
     render(true);
   } catch (e) { toast(msgError(e)); }
@@ -425,9 +442,143 @@ function devolver() {
   $('#fV', d).onsubmit = async (ev) => {
     ev.preventDefault(); const nota = $('#vN', d).value.trim();
     if (nota.length < 3) return toast('Escriba el motivo.');
-    try { await q(sb.rpc('devolver', { p_reporte: S.caja.rep.id, p_nota: nota })); d.close(); toast('Reporte devuelto al gerente'); render(true); }
+    try { await q(sb.rpc('devolver', { p_reporte: S.rep.rep.id, p_nota: nota })); d.close(); toast('Reporte devuelto al gerente'); render(true); }
     catch (e) { toast(msgError(e)); }
   };
+}
+
+// ---------- Eventuales ----------
+const DK = ['lun', 'mar', 'mie', 'jue', 'vie', 'sab', 'dom'];
+const DC = ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'];
+const atrasado = (i) => !!i.semana_trabajada;
+const nDias = (i) => DK.filter((k) => num(i[k]) > 0).length;
+const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toUpperCase().replace(/\s+/g, ' ').trim();
+const diasTxt = (i) => { const base = i.semana_trabajada || S.semana; return DK.map((k, j) => (num(i[k]) > 0 ? `${DC[j]} ${pd(addD(base, j)).getUTCDate()}` : null)).filter(Boolean).join(', '); };
+
+async function vistaEventuales() {
+  if (!S.unidad) return '<div class="card">No tiene una unidad asignada.</div>';
+  const { items } = await cargarRep('eventuales', ['nombre', 'creado_en']);
+  const ed = editable(), t = totalItems();
+  const suma = (f) => r2(items.filter(f).reduce((s, i) => s + num(i.total), 0));
+  const oc = suma((i) => i.tipo !== 'Profesional'), pr = suma((i) => i.tipo === 'Profesional');
+  const porPago = {}; items.forEach((i) => (porPago[i.forma_pago] = r2((porPago[i.forma_pago] || 0) + num(i.total))));
+  const porArea = {}; items.forEach((i) => (porArea[i.area] = r2((porArea[i.area] || 0) + num(i.total))));
+  const normales = items.filter((i) => !atrasado(i)), atr = items.filter(atrasado);
+  const totDia = (k) => r2(normales.reduce((s, i) => s + num(i[k]), 0));
+  const fila = (i) => `<tr><td class="eN" data-l="Nombre"><b>${esc(i.nombre)}</b>${i.cedula ? ` <span class="mut xs">${esc(i.cedula)}</span>` : ''}<div class="mut xs">${esc(i.area)} · ${esc(i.actividad || '—')}${i.observaciones ? ' · ' + esc(i.observaciones) : ''}</div>
+      ${atrasado(i) ? `<div class="xs"><span class="tag">pago atrasado</span> Semana ${semanaTxt(i.semana_trabajada)}: ${esc(diasTxt(i))} · ${esc(i.justificacion)}</div>` : `<div class="eMob">${esc(diasTxt(i))}</div>`}
+      <div class="eMob mut">${nDias(i)} día${nDias(i) === 1 ? '' : 's'} · ${esc(i.tipo)} · ${esc(i.forma_pago)}</div></td>
+    ${DK.map((k, j) => `<td class="n eD" data-l="${DC[j]}">${atrasado(i) ? '' : num(i[k]) ? n2(i[k]).replace('.00', '') : ''}</td>`).join('')}
+    <td class="n eX" data-l="Días">${nDias(i)}</td><td class="eX" data-l="Tipo">${esc(i.tipo)}</td><td class="eX" data-l="Pago">${esc(i.forma_pago)}</td><td class="n eT" data-l="Total"><b>${n2(i.total)}</b></td>
+    ${ed ? `<td class="cA"><div class="row" style="gap:4px;flex-wrap:nowrap"><button class="g i" data-ee="${i.id}">Editar</button><button class="g i d" data-ex="${i.id}" aria-label="Eliminar">✕</button></div></td>` : ''}</tr>`;
+  return `<div class="grid">${encabezado('Eventuales')}
+    <div class="kpis">
+      <div class="kpi hero"><span>Total a pagar</span><b>${fm(t)}</b></div>
+      <div class="kpi"><span>Servicios ocasionales</span><b>${fm(oc)}</b></div>
+      <div class="kpi"><span>Servicios profesionales</span><b>${fm(pr)}</b></div>
+      <div class="kpi"><span>Personas</span><b>${items.length}</b></div></div>
+    ${items.length ? `<p class="mut sm">Por forma de pago: ${Object.entries(porPago).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<b>${esc(k)}</b> ${fm(v)}`).join(' · ')} &nbsp;|&nbsp; Por área: ${Object.entries(porArea).map(([k, v]) => `${esc(k)} ${fm(v)}`).join(' · ')}</p>` : ''}
+    <section class="card"><div class="row"><h2>Personal eventual de la semana</h2><span class="sp"></span>
+      ${ed ? '<button class="p" id="bAddE">+ Registrar eventual</button>' : ''}</div>
+      ${items.length ? `<div class="scroll" style="margin-top:8px"><table class="stack ev"><thead><tr><th>Nombre</th>${DC.map((d, j) => `<th class="n">${d}<br><span class="xs">${pd(addD(S.semana, j)).getUTCDate()}</span></th>`).join('')}<th class="n">Días</th><th>Tipo</th><th>Pago</th><th class="n">Total</th>${ed ? '<th></th>' : ''}</tr></thead>
+        <tbody>${normales.map(fila).join('')}${atr.map(fila).join('')}</tbody>
+        <tfoot><tr><td>Total por día</td>${DK.map((k) => `<td class="n">${totDia(k) ? n2(totDia(k)) : ''}</td>`).join('')}<td class="n">${items.reduce((s, i) => s + nDias(i), 0)}</td><td></td><td></td><td class="n">${n2(t)}</td>${ed ? '<td></td>' : ''}</tr></tfoot></table></div>
+        ${atr.length ? '<p class="mut xs" style="margin-top:6px">Los pagos atrasados se incluyen en el total de la semana, pero no en el total por día.</p>' : ''}`
+        : `<div class="empty">Aún no hay eventuales registrados en esta semana.${ed ? '<br>Puede registrarlos día a día: si la persona ya está en la semana, el día se agrega a su misma línea.' : ''}</div>`}
+    </section>
+    ${seccionAprobacion()}
+  </div>`;
+}
+enlazar.eventuales = () => {
+  enlazarSelectores();
+  $('#bAddE') && ($('#bAddE').onclick = () => dlgEventual());
+  $$('[data-ee]').forEach((b) => (b.onclick = () => dlgEventual(S.rep.items.find((i) => i.id === b.dataset.ee))));
+  $$('[data-ex]').forEach((b) => (b.onclick = () => borrarEventual(S.rep.items.find((i) => i.id === b.dataset.ex))));
+  enlazarAprobacion(pdfEventuales);
+};
+
+let personas = null;
+async function listaPersonas() {
+  if (personas?.u === S.unidad) return personas.m;
+  const m = new Map();
+  try {
+    const d = await q(sb.from('eventuales_items').select('nombre,cedula,area,actividad,tipo,forma_pago,creado_en, reportes!inner(unidad)').eq('reportes.unidad', S.unidad).order('creado_en', { ascending: false }).limit(800));
+    d.forEach((x) => { const k = norm(x.nombre); if (!m.has(k)) m.set(k, x); });
+  } catch {}
+  personas = { u: S.unidad, m };
+  return m;
+}
+
+async function dlgEventual(it) {
+  const uni = U(S.unidad), pers = await listaPersonas();
+  const tarifas = (uni.ev_tarifas?.length ? uni.ev_tarifas : [15, 25, 30, 35, 40]).map(Number);
+  const areas = uni.ev_areas?.length ? uni.ev_areas : ['Front', 'Cocina / Sushi / Steward'];
+  const pagos = uni.ev_formas_pago?.length ? uni.ev_formas_pago : ['ACH', 'Efectivo', 'Yappy'];
+  const hoyIdx = hoy() >= S.semana && hoy() <= addD(S.semana, 6) ? DK[(pd(hoy()).getUTCDay() + 6) % 7] : null;
+  const sem = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => addD(S.semana, -7 * n));
+  const opt = (v) => { const vs = [...new Set([...tarifas, num(v)].filter((x) => x > 0))].sort((a, b) => a - b); return `<option value="">—</option>${vs.map((x) => `<option value="${x}" ${num(v) === x ? 'selected' : ''}>${x}</option>`).join('')}<option value="otro">Otro…</option>`; };
+  const d = dlg(`<form id="fE" novalidate><h2>${it ? 'Editar eventual' : 'Registrar eventual'}</h2>
+    <div class="f2"><label>Nombre y apellido<input id="eN" list="dlE" value="${esc(it?.nombre || '')}" autocomplete="off" required></label>
+      <label>Cédula<input id="eC" value="${esc(it?.cedula || '')}" placeholder="Opcional"></label></div>
+    <datalist id="dlE">${[...pers.values()].map((p) => `<option value="${esc(p.nombre)}">`).join('')}</datalist>
+    <div class="f2"><label>Área<select id="eA">${areas.map((a) => `<option ${a === it?.area ? 'selected' : ''}>${esc(a)}</option>`).join('')}</select></label>
+      <label>Actividad realizada<input id="eT" value="${esc(it?.actividad || '')}" placeholder="Ej.: apoyo en part time"></label></div>
+    <div class="f2"><label>Tipo de servicio<select id="eS">${['Ocasional', 'Profesional'].map((x) => `<option ${x === (it?.tipo || 'Ocasional') ? 'selected' : ''}>${x}</option>`).join('')}</select></label>
+      <label>Forma de pago<select id="eP">${pagos.map((x) => `<option ${x === (it?.forma_pago || 'ACH') ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label></div>
+    <label style="flex-direction:row;display:flex;gap:8px;align-items:center;color:var(--ink)"><input type="checkbox" id="eR" style="width:auto" ${it?.semana_trabajada ? 'checked' : ''}> Pago de una semana anterior (olvido u ocasión especial)</label>
+    <div id="eRbox" class="f2" ${it?.semana_trabajada ? '' : 'hidden'}><label>Semana trabajada<select id="eW">${sem.map((w) => `<option value="${w}" ${w === it?.semana_trabajada ? 'selected' : ''}>${semanaTxt(w)}</option>`).join('')}</select></label>
+      <label>Justificación<input id="eJ" value="${esc(it?.justificacion || '')}" placeholder="Por qué se paga en esta semana"></label></div>
+    <div><p class="mut sm" id="eDl">Monto por día (B/.)</p><div class="dias7" id="eDias">${DK.map((k, j) => `<label>${DC[j]} <span class="xs" data-dn="${j}">${pd(addD(it?.semana_trabajada || S.semana, j)).getUTCDate()}</span><select data-k="${k}">${opt(it ? it[k] : (k === hoyIdx && !it ? '' : ''))}</select></label>`).join('')}</div></div>
+    <label>Observaciones<input id="eO" value="${esc(it?.observaciones || '')}" placeholder="Opcional"></label>
+    <p class="sm" id="eTot"></p>
+    <div class="row"><span class="sp"></span><button type="button" data-x>Cancelar</button><button class="p" id="eG">Guardar</button></div></form>`);
+  const sumar = () => { const t = $$('[data-k]', d).reduce((s, x) => s + num(x.value), 0); $('#eTot', d).innerHTML = `Total: <b>${fm(t)}</b> · ${$$('[data-k]', d).filter((x) => num(x.value) > 0).length} día(s)`; };
+  const fechas = () => { const base = $('#eR', d).checked ? $('#eW', d).value : S.semana; $$('[data-dn]', d).forEach((s) => (s.textContent = pd(addD(base, +s.dataset.dn)).getUTCDate())); };
+  $$('[data-k]', d).forEach((s) => (s.onchange = () => {
+    if (s.value === 'otro') { const v = num(prompt('Monto para este día (B/.)', '')); if (v > 0) { const o = document.createElement('option'); o.value = v; o.textContent = v; o.selected = true; s.insertBefore(o, s.lastElementChild); } else s.value = ''; }
+    sumar();
+  }));
+  $('#eR', d).onchange = () => { $('#eRbox', d).hidden = !$('#eR', d).checked; fechas(); };
+  $('#eW', d).onchange = fechas;
+  $('#eN', d).oninput = () => { const p = pers.get(norm($('#eN', d).value)); if (p && !it) { $('#eC', d).value ||= p.cedula || ''; $('#eA', d).value = p.area; $('#eT', d).value ||= p.actividad || ''; $('#eS', d).value = p.tipo; $('#eP', d).value = p.forma_pago; } };
+  sumar(); $('#eN', d).focus();
+  $('#fE', d).onsubmit = async (ev) => {
+    ev.preventDefault();
+    const fila = {
+      nombre: $('#eN', d).value.trim().toUpperCase().replace(/\s+/g, ' '), cedula: $('#eC', d).value.trim() || null, area: $('#eA', d).value,
+      actividad: $('#eT', d).value.trim().toUpperCase() || null, tipo: $('#eS', d).value, forma_pago: $('#eP', d).value,
+      observaciones: $('#eO', d).value.trim() || null,
+      semana_trabajada: $('#eR', d).checked ? $('#eW', d).value : null, justificacion: $('#eR', d).checked ? $('#eJ', d).value.trim() : null,
+    };
+    DK.forEach((k) => (fila[k] = r2(num($(`[data-k="${k}"]`, d).value))));
+    if (fila.nombre.length < 3) return toast('Escriba el nombre y apellido.');
+    if (!DK.some((k) => fila[k] > 0)) return toast('Indique al menos un día con monto.');
+    if (fila.semana_trabajada && fila.justificacion.length < 3) return toast('Escriba la justificación del pago atrasado.');
+    // Si la persona ya tiene línea en esta semana (y no es pago atrasado), se une a esa misma línea.
+    const igual = !it && S.rep.items.find((x) => norm(x.nombre) === norm(fila.nombre) && (x.semana_trabajada || null) === fila.semana_trabajada);
+    $('#eG', d).disabled = true;
+    try {
+      if (igual) {
+        const choque = DK.filter((k) => fila[k] > 0 && num(igual[k]) > 0);
+        if (choque.length && !confirm(`${fila.nombre} ya tiene registrado ${choque.map((k) => DC[DK.indexOf(k)]).join(', ')}. ¿Reemplazar esos montos?`)) { $('#eG', d).disabled = false; return; }
+        const upd = {}; DK.forEach((k) => { if (fila[k] > 0) upd[k] = fila[k]; });
+        await q(sb.from('eventuales_items').update(upd).eq('id', igual.id).select('id'));
+        d.close(); toast(`Se agregó a la línea de ${fila.nombre} en esta semana`);
+      } else if (it) {
+        await q(sb.from('eventuales_items').update(fila).eq('id', it.id).select('id'));
+        d.close(); toast('Eventual actualizado');
+      } else {
+        await q(sb.from('eventuales_items').insert({ ...fila, reporte_id: await idReporte() }).select('id'));
+        d.close(); toast('Eventual registrado');
+      }
+      personas = null; render(true);
+    } catch (e) { $('#eG', d).disabled = false; toast(msgError(e)); }
+  };
+}
+async function borrarEventual(it) {
+  if (!await confirmar('Eliminar registro', `¿Eliminar a ${esc(it.nombre)} (${fm(it.total)}) de esta semana?`, 'Eliminar', 'd')) return;
+  try { const r = await q(sb.from('eventuales_items').delete().eq('id', it.id).select('id')); if (!r?.length) throw new Error('permission denied'); toast('Registro eliminado'); render(true); }
+  catch (e) { toast(msgError(e)); }
 }
 
 // ---------- PDF (gris, una hoja) ----------
@@ -441,7 +592,7 @@ async function pdfCaja() {
     await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
     await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
   } catch (e) { return toast(e.message); }
-  const { rep, items, firmas } = S.caja, uni = U(S.unidad), e = estadoCaja();
+  const { rep, items, firmas } = S.rep, uni = U(S.unidad), e = estado();
   const b = num(uni.caja_presupuesto), t = r2(items.reduce((s, i) => s + num(i.monto), 0)), sal = r2(b - t);
   const porPago = {}; items.forEach((i) => (porPago[i.forma_pago] = r2((porPago[i.forma_pago] || 0) + num(i.monto))));
   const f = (n) => firmas.find((x) => x.nivel === n);
@@ -482,6 +633,62 @@ async function pdfCaja() {
   setTimeout(() => URL.revokeObjectURL(a.href), 4000);
 }
 
+async function pdfEventuales() {
+  toast('Generando PDF…');
+  try {
+    await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+    await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
+  } catch (e) { return toast(e.message); }
+  const { rep } = S.rep, uni = U(S.unidad), e = estado();
+  const items = [...S.rep.items.filter((i) => !atrasado(i)), ...S.rep.items.filter(atrasado)];
+  const t = totalItems(), f = (n) => firmo(n);
+  const grp = (fn) => { const o = {}; items.forEach((i) => { const k = fn(i) || '—'; o[k] = r2((o[k] || 0) + num(i.total)); }); return o; };
+  const oc = r2(items.filter((i) => i.tipo !== 'Profesional').reduce((s, i) => s + num(i.total), 0)), pr = r2(t - oc);
+  const totDia = (k) => r2(items.filter((i) => !atrasado(i)).reduce((s, i) => s + num(i[k]), 0));
+  const hayAtr = items.some(atrasado);
+  const { jsPDF } = window.jspdf; const GR = [105, 105, 105], GL = [238, 238, 238], R = { halign: 'right' }, C = { halign: 'center' };
+  const build = (fs) => {
+    const doc = new jsPDF({ unit: 'pt', format: 'letter', orientation: 'landscape' });
+    const W = doc.internal.pageSize.getWidth(), M = 30, th = (W - 2 * M - 20) / 3;
+    const base = { theme: 'grid', styles: { fontSize: fs, cellPadding: Math.max(1.5, fs / 4), lineColor: [215, 215, 215], lineWidth: 0.4, textColor: 30 },
+      headStyles: { fillColor: GR, textColor: 255, fontStyle: 'bold' }, footStyles: { fillColor: GL, textColor: 20, fontStyle: 'bold' }, alternateRowStyles: { fillColor: [248, 248, 248] } };
+    doc.setFillColor(...GR); doc.rect(0, 0, W, 56, 'F'); doc.setTextColor(255);
+    doc.setFontSize(15); doc.text(`Eventuales · ${uni.nombre}`, M, 23);
+    doc.setFontSize(8.5); doc.text(uni.razon_social || 'Grupo Dieciocho', M, 37);
+    doc.text(`Semana ${semanaTxt(S.semana)} · ${ESTADO[e]}`, M, 48);
+    let y0 = 68;
+    if (e !== 'enviado') { doc.setFontSize(9); doc.setTextColor(179, 38, 30); doc.text(e === 'revision' ? 'EN APROBACIÓN' : 'BORRADOR · PENDIENTE DE APROBACIÓN', W - M, y0, { align: 'right' }); y0 += 8; }
+    doc.setTextColor(20);
+    const tb3 = (x, h, rows) => { doc.autoTable({ ...base, startY: y0, margin: { left: M + x * (th + 10) }, tableWidth: th, head: [[h, '']], body: rows, foot: [['Total', { content: fm(t), styles: R }]], columnStyles: { 1: R } }); return doc.lastAutoTable.finalY; };
+    const yL = Math.max(
+      tb3(0, 'Por área', Object.entries(grp((i) => i.area)).map(([k, v]) => [k, n2(v)])),
+      tb3(1, 'Por tipo de servicio', [['Servicios ocasionales', n2(oc)], ['Servicios profesionales', n2(pr)]]),
+      tb3(2, 'Por forma de pago', Object.entries(grp((i) => i.forma_pago)).sort((a, b) => b[1] - a[1]).map(([k, v]) => [k, n2(v)])));
+    const dh = DC.map((dd, j) => ({ content: `${dd}\n${pd(addD(S.semana, j)).getUTCDate()}`, styles: C }));
+    const dc = {}; for (let j = 0; j < 7; j++) dc[4 + j] = { halign: 'center', cellWidth: 30 };
+    doc.autoTable({ ...base, startY: yL + 10, margin: { left: M, right: M },
+      head: [[{ content: 'N.º', styles: C }, 'Nombre y apellido', 'Área', 'Actividad realizada', ...dh, { content: 'Días', styles: C }, { content: 'Serv.\nocasional', styles: R }, { content: 'Serv.\nprofesional', styles: R }, 'Pago']],
+      body: items.map((i, j) => { const a = atrasado(i); return [String(j + 1) + (a ? ' (*)' : ''), i.nombre + (i.cedula ? '\n' + i.cedula : ''), i.area,
+        [i.actividad, i.observaciones, a ? `(*) Semana ${semanaTxt(i.semana_trabajada)}: ${diasTxt(i)} · ${i.justificacion}` : ''].filter(Boolean).join(' · '),
+        ...DK.map((k) => (!a && num(i[k]) ? n2(i[k]).replace('.00', '') : '')), String(nDias(i)),
+        i.tipo !== 'Profesional' ? n2(i.total) : '', i.tipo === 'Profesional' ? n2(i.total) : '', i.forma_pago]; }),
+      foot: [['', '', '', 'Total por día', ...DK.map((k) => ({ content: totDia(k) ? n2(totDia(k)) : '', styles: C })), { content: String(items.reduce((s, i) => s + nDias(i), 0)), styles: C }, { content: n2(oc), styles: R }, { content: n2(pr), styles: R }, { content: n2(t), styles: R }]],
+      headStyles: { fillColor: GR, textColor: 255, fontStyle: 'bold', valign: 'middle' },
+      columnStyles: { 0: { cellWidth: 26, halign: 'center' }, ...dc, 11: { halign: 'center', cellWidth: 28 }, 12: R, 13: R } });
+    if (hayAtr) { doc.setFontSize(Math.max(6, fs - 1)); doc.setTextColor(120); doc.text('(*) Pago de una semana anterior, incluido en este reporte con justificación. No suma en el total por día.', M, doc.lastAutoTable.finalY + 10); doc.setTextColor(20); doc.lastAutoTable.finalY += 8; }
+    doc.autoTable({ ...base, startY: doc.lastAutoTable.finalY + 10, margin: { left: M, right: M }, head: [['Aprobaciones', 'Nombre', 'Fecha']],
+      body: [['Realizado por (Gerente de unidad)', rep?.solicitado_en ? nombre(rep.solicitado_por) : '—', rep?.solicitado_en ? ts(rep.solicitado_en) : '—'],
+        ['Gerencia General', f('gg') ? 'Aprobado · ' + nombre(f('gg').por) : 'PENDIENTE', f('gg') ? ts(f('gg').en) : '—'],
+        ['Administración', f('adm') ? 'Aprobado · ' + nombre(f('adm').por) : 'PENDIENTE', f('adm') ? ts(f('adm').en) : '—']] });
+    doc.setFontSize(7); doc.setTextColor(140); doc.text(`Portal G18 · generado ${ts(new Date().toISOString())}`, M, doc.internal.pageSize.getHeight() - 14);
+    return doc;
+  };
+  let doc; for (const fs of [9, 8.5, 8, 7.5, 7, 6.5, 6, 5.5, 5]) { doc = build(fs); if (doc.getNumberOfPages() === 1) break; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(doc.output('blob'));
+  a.download = `Eventuales ${uni.nombre} semana ${S.semana}.pdf`; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
 // ---------- Aprobaciones (Gerencia General y Administración) ----------
 const MOD = { caja: 'Caja menuda', propinas: 'Propinas', eventuales: 'Eventuales' };
 async function vistaAprobaciones() {
@@ -502,8 +709,8 @@ async function vistaAprobaciones() {
 }
 enlazar.aprobaciones = () => {
   $$('tr[data-id]').forEach((t) => (t.onclick = () => {
-    if (t.dataset.m !== 'caja') return toast(`${MOD[t.dataset.m]} se revisa por ahora en el portal de Google.`);
-    S.unidad = t.dataset.u; S.semana = t.dataset.k; S.vista = 'caja'; location.hash = 'caja'; render();
+    if (!MODULOS[t.dataset.m]) return toast(`${MOD[t.dataset.m]} todavía no está disponible en esta versión.`);
+    S.unidad = t.dataset.u; S.semana = t.dataset.k; S.vista = t.dataset.m; location.hash = S.vista; render();
   }));
 };
 
