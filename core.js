@@ -32,7 +32,7 @@ const ROL = { gg: 'Gerencia General', adm: 'Administración', gerente: 'Gerente 
 const ESTADO = { vacio: 'Sin registros', borrador: 'En preparación', revision: 'En aprobación', enviado: 'Aprobado · enviado' };
 const chip = (e) => `<span class="chip ${e}">${ESTADO[e]}</span>`;
 const MODULOS = { caja: { t: 'Caja menuda', tabla: 'caja_items' }, eventuales: { t: 'Eventuales', tabla: 'eventuales_items' }, propinas: { t: 'Propinas', tabla: 'propinas_dias' } };
-const VISTAS = ['inicio', 'caja', 'eventuales', 'propinas', 'aprobaciones', 'usuarios'];
+const VISTAS = ['inicio', 'caja', 'eventuales', 'propinas', 'aprobaciones', 'usuarios', 'config'];
 
 let tt;
 function toast(m, ms = 3600) { const t = $('#toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), ms); }
@@ -46,6 +46,7 @@ function msgError(e) {
   if (/JWT|session/i.test(m) && /expired|invalid/i.test(m)) return 'Su sesión expiró. Ingrese de nuevo.';
   if (/Failed to fetch|NetworkError|network/i.test(m)) return 'Sin conexión. Revise su internet e intente de nuevo.';
   if (/caja_items_monto_check/.test(m)) return 'El monto debe ser mayor que cero.';
+  if (/unidades_correo_envio_check/.test(m)) return 'El correo de envío no es válido.';
   if (/password/i.test(m) && /least|short|weak/i.test(m)) return 'La contraseña es muy corta o débil: use al menos 8 caracteres.';
   if (/pwned|leaked|compromised/i.test(m)) return 'Esa contraseña apareció en filtraciones de internet. Elija otra.';
   return m.replace(/^ERROR:\s*/, '') || 'Ocurrió un error.';
@@ -102,7 +103,7 @@ window.addEventListener('hashchange', () => {
 let canal, tRT;
 function tiempoReal() {
   if (canal) sb.removeChannel(canal);
-  const al = () => { clearTimeout(tRT); tRT = setTimeout(() => { const f = document.activeElement; if (!$('dialog[open]') && !(f && f.closest('main') && /INPUT|SELECT|TEXTAREA/.test(f.tagName))) render(true); }, 700); };
+  const al = () => { clearTimeout(tRT); tRT = setTimeout(() => { const f = document.activeElement; if (S.vista !== 'config' && !$('dialog[open]') && !(f && f.closest('main') && /INPUT|SELECT|TEXTAREA/.test(f.tagName))) render(true); }, 700); };
   canal = sb.channel('g18')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'reportes' }, al)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'caja_items' }, al)
@@ -189,7 +190,7 @@ async function salir() { try { await sb.auth.signOut(); } catch {} S.user = null
 function marco(contenido) {
   const tabs = [['inicio', 'Inicio'], ['caja', 'Caja menuda'], ['eventuales', 'Eventuales']];
   if (misUnidades().some((u) => u.maneja_propinas)) tabs.push(['propinas', 'Propinas']);
-  if (esAdmin()) tabs.push(['aprobaciones', 'Aprobaciones'], ['usuarios', 'Usuarios']);
+  if (esAdmin()) tabs.push(['aprobaciones', 'Aprobaciones'], ['usuarios', 'Usuarios'], ['config', 'Configuración']);
   return `<header class="top"><div class="in">
       <div class="brand"><div class="logo">G18</div><div><b>Portal G18</b><span>Administración</span></div></div>
       <nav class="tabs" aria-label="Secciones">${tabs.map(([k, t]) => `<button data-v="${k}" ${S.vista === k ? 'aria-current="page"' : ''}>${t}</button>`).join('')}</nav>
@@ -218,6 +219,7 @@ async function render(silencioso) {
     else if (S.vista === 'propinas') html = await vistaPropinas();
     else if (S.vista === 'aprobaciones' && esAdmin()) html = await vistaAprobaciones();
     else if (S.vista === 'usuarios' && esAdmin()) html = await vistaUsuarios();
+    else if (S.vista === 'config' && esAdmin()) html = await vistaConfig();
     else { S.vista = 'inicio'; html = await vistaInicio(); }
     const foco = document.activeElement?.id;
     $('#app').innerHTML = marco(html);
@@ -312,10 +314,12 @@ function seccionAprobacion() {
         <div class="firma ${rep?.solicitado_en ? 'si' : ''}"><span class="mut xs">Gerente de unidad</span><b>${rep?.solicitado_en ? esc(nombre(rep.solicitado_por)) : 'Pendiente de enviar'}</b>${rep?.solicitado_en ? `<span class="mut xs">${ts(rep.solicitado_en)}</span>` : ''}</div>
         ${['gg', 'adm'].map((n) => { const f = firmo(n); return `<div class="firma ${f ? 'si' : ''}"><span class="mut xs">${ROL[n]}</span><b>${f ? 'Aprobado · ' + esc(nombre(f.por)) : 'Pendiente'}</b>${f ? `<span class="mut xs">${ts(f.en)}</span>` : ''}</div>`; }).join('')}
       </div>
+      ${e === 'enviado' ? `<p class="sm ${rep.pdf_enviado_en ? 'ok' : 'mut'}">${rep.pdf_enviado_en ? `✓ PDF enviado por correo el ${ts(rep.pdf_enviado_en)}${rep.pdf_desde ? ' desde ' + esc(rep.pdf_desde) : ''} a ${esc((rep.pdf_para || []).join(', '))}.` : 'El PDF todavía no se ha enviado por correo.'}</p>` : ''}
       <div class="row">
         ${ed && items.length ? '<button class="p" id="bSol">Enviar a aprobación</button>' : ''}
         ${puedoFirmar ? `<button class="ok" id="bApr">Aprobar como ${ROL[S.me.rol]}</button><button class="d" id="bDev">Devolver al gerente</button>` : ''}
         ${e === 'revision' && esAdmin() && firmo(S.me.rol) ? `<span class="mut sm">Usted ya aprobó. Falta ${firmo('gg') ? 'Administración' : 'Gerencia General'}.</span>` : ''}
+        ${e === 'enviado' && esAdmin() ? `<button id="bMail">${rep.pdf_enviado_en ? 'Reenviar PDF por correo' : 'Enviar PDF por correo'}</button>` : ''}
         <span class="sp"></span>${items.length ? `<button id="bPdf">${e === 'enviado' ? 'Descargar PDF para imprimir' : 'Descargar PDF'}</button>` : ''}</div>
     </section>
     ${hist.length ? `<section class="card"><h2>Historial</h2><ul class="hist" style="margin-top:10px">${hist.map((h) => `<li><time>${ts(h.en)}</time><span>${esc(h.accion)}${h.por ? ` <span class="mut">· ${esc(nombre(h.por))}</span>` : ''}</span></li>`).join('')}</ul></section>` : ''}`;
@@ -324,7 +328,8 @@ function enlazarAprobacion(pdf) {
   $('#bSol') && ($('#bSol').onclick = solicitar);
   $('#bApr') && ($('#bApr').onclick = aprobar);
   $('#bDev') && ($('#bDev').onclick = devolver);
-  $('#bPdf') && ($('#bPdf').onclick = pdf);
+  $('#bPdf') && ($('#bPdf').onclick = () => pdf());
+  $('#bMail') && ($('#bMail').onclick = () => enviarCorreo());
 }
 
 // Diálogo genérico
@@ -358,8 +363,10 @@ async function aprobar() {
   if (!await confirmar('Aprobar', `Aprobar <b>${MODULOS[S.rep.m].t}</b> de <b>${esc(U(S.unidad).nombre)}</b>, semana ${semanaTxt(S.semana)}, por <b>${fm(S.rep.rep.total)}</b> como ${ROL[S.me.rol]}.`, 'Aprobar', 'ok')) return;
   try {
     const r = await q(sb.rpc('aprobar', { p_reporte: S.rep.rep.id }));
-    toast(r === 'enviado' ? 'Aprobado por ambos. El reporte quedó cerrado y enviado a Administración.' : 'Aprobado. Falta la otra firma.', 5000);
-    render(true);
+    toast(r === 'enviado' ? 'Aprobado por ambos. El reporte quedó cerrado.' : 'Aprobado. Falta la otra firma.', 5000);
+    await render(true);
+    // Con la segunda firma, el PDF sale por correo desde la dirección del gerente de la unidad.
+    if (r === 'enviado' && estado() === 'enviado') enviarCorreo();
   } catch (e) { toast(msgError(e)); }
 }
 function devolver() {
@@ -379,4 +386,43 @@ function devolver() {
 const libs = {};
 function cargarScript(src) {
   return libs[src] ||= new Promise((ok, mal) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => mal(new Error('No se pudo cargar el generador de PDF. Revise su conexión.')); document.head.appendChild(s); });
+}
+
+// Entrega el PDF: lo descarga, o lo devuelve como archivo para enviarlo por correo.
+function entregarPdf(doc, archivo, modo) {
+  const blob = doc.output('blob');
+  if (modo === 'blob') return { blob, archivo };
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = archivo; document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
+// ---------- Funciones del servidor ----------
+async function llamarFuncion(nombreFn, cuerpo) {
+  const { data, error } = await sb.functions.invoke(nombreFn, { body: cuerpo });
+  if (error) {
+    let m = error.message;
+    try { const j = await error.context?.json?.(); if (j?.error) m = j.error; } catch {}
+    throw new Error(m);
+  }
+  if (data?.error) throw new Error(data.error);
+  return data;
+}
+
+// ---------- Envío del PDF aprobado por correo ----------
+const pdfDe = (m) => ({ caja: pdfCaja, eventuales: pdfEventuales, propinas: pdfPropinas }[m]);
+const aBase64 = (blob) => new Promise((ok, mal) => { const f = new FileReader(); f.onload = () => ok(String(f.result).split(',')[1]); f.onerror = () => mal(new Error('No se pudo leer el PDF.')); f.readAsDataURL(blob); });
+let enviando = false;
+async function enviarCorreo() {
+  if (enviando || estado() !== 'enviado') return;
+  enviando = true; $('#bMail') && ($('#bMail').disabled = true);
+  try {
+    const r = await pdfDe(S.rep.m)('blob');
+    if (!r) throw new Error('No se pudo generar el PDF.');
+    toast('Enviando el PDF por correo…', 15000);
+    const d = await llamarFuncion('correo', { reporte_id: S.rep.rep.id, pdf: await aBase64(r.blob), archivo: r.archivo });
+    toast(`PDF enviado por correo a ${d.para.length} destinatario${d.para.length === 1 ? '' : 's'}.`, 5000);
+  } catch (e) {
+    toast(`No se pudo enviar el correo: ${msgError(e)} Puede reenviarlo con el botón «Enviar PDF por correo».`, 9000);
+  } finally { enviando = false; render(true); }
 }
