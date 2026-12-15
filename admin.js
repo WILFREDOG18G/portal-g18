@@ -45,16 +45,7 @@ enlazar.usuarios = () => {
   $$('[data-ur]').forEach((b) => (b.onclick = () => restablecer(S.usuarios.find((u) => u.id === b.dataset.ur))));
 };
 
-async function llamarUsuarios(cuerpo) {
-  const { data, error } = await sb.functions.invoke('usuarios', { body: cuerpo });
-  if (error) {
-    let m = error.message;
-    try { const j = await error.context?.json?.(); if (j?.error) m = j.error; } catch {}
-    throw new Error(m);
-  }
-  if (data?.error) throw new Error(data.error);
-  return data;
-}
+const llamarUsuarios = (cuerpo) => llamarFuncion('usuarios', cuerpo);
 function mostrarClave(titulo, email, clave) {
   dlg(`<form method="dialog"><h2>${titulo}</h2><p>Entregue estos datos a la persona. La contraseña temporal solo se muestra esta vez.</p>
     <div class="card" style="box-shadow:none"><p class="mut sm">Correo</p><p><b>${esc(email)}</b></p><p class="mut sm" style="margin-top:8px">Contraseña temporal</p><p style="font-size:22px;letter-spacing:1px"><b id="cT">${esc(clave)}</b></p></div>

@@ -85,8 +85,8 @@ async function borrarDoc(it) {
   catch (e) { toast(msgError(e)); }
 }
 
-async function pdfCaja() {
-  toast('Generando PDF…');
+async function pdfCaja(modo) {
+  if (modo !== 'blob') toast('Generando PDF…');
   try {
     await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
     await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
@@ -127,7 +127,5 @@ async function pdfCaja() {
     return doc;
   };
   let doc; for (const fs of [9, 8.5, 8, 7.5, 7, 6.5, 6, 5.5]) { doc = build(fs); if (doc.getNumberOfPages() === 1) break; }
-  const a = document.createElement('a'); a.href = URL.createObjectURL(doc.output('blob'));
-  a.download = `Caja menuda ${uni.nombre} semana ${S.semana}.pdf`; document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  return entregarPdf(doc, `Caja menuda ${uni.nombre} semana ${S.semana}.pdf`, modo);
 }
