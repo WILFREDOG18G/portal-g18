@@ -1,110 +1,29 @@
-# Portal G18 - Setup Inicial
+# Portal G18 · Grupo Dieciocho
 
-Proyecto base con Next.js 14 (App Router), TypeScript, Tailwind y Supabase.
+Portal administrativo de Grupo Dieciocho para ARIA, KAVA y SIMJATI.
 
-## 1) Instalar dependencias
+**Versión 2.0 (Supabase)** — módulos disponibles:
+- **Caja menuda:** registro día a día, fondo a favor, PDF en gris de una hoja.
+- **Aprobación doble:** Gerencia General + Administración. Con las dos firmas el reporte queda cerrado.
+- **Aprobaciones:** bandeja de pendientes para Gerencia General y Administración.
+- **Usuarios:** alta de usuarios con contraseña temporal y restablecimiento de clave.
 
-```bash
-npm install
-```
+Propinas y Eventuales se incorporan en la siguiente etapa. Mientras tanto siguen en el portal de Google Apps Script.
 
-## 2) Configurar variables de entorno
+## Estructura
+| Carpeta / archivo | Qué es |
+|---|---|
+| `index.html`, `app.js`, `styles.css` | La app. Es estática, sin paso de compilación, e instalable en el celular. |
+| `config.js` | URL del proyecto de Supabase y clave **pública**. |
+| `vercel.json` | Encabezados de seguridad para la publicación en Vercel. |
+| `supabase/sql/` | Esquema, seguridad por unidad, flujo de aprobación y datos iniciales. Ya están aplicados. |
+| `supabase/functions/usuarios/` | Función del servidor que crea usuarios y restablece contraseñas. |
 
-Copia `.env.example` a `.env.local` y coloca tus valores de Supabase:
+## Seguridad
+- **Seguridad por filas en la base de datos:** cada gerente solo ve y modifica su unidad. Gerencia General y Administración ven todo.
+- **Flujo de aprobación:** solicitar, aprobar y devolver se hacen únicamente con funciones del servidor. Un reporte en aprobación o aprobado no se puede editar.
+- **Bitácora de auditoría:** registra todo cambio, con usuario, fecha y valores antes y después.
+- **Clave maestra:** la clave `service_role` **nunca** va en este repositorio. Solo existe dentro de Supabase.
 
-```bash
-cp .env.example .env.local
-```
-
-Variables requeridas:
-
-- `NEXT_PUBLIC_SUPABASE_URL`
-- `NEXT_PUBLIC_SUPABASE_ANON_KEY`
-
-## 3) Ejecutar migracion SQL en Supabase
-
-Archivo de migracion:
-
-- `supabase/migrations/202606300001_initial_schema.sql`
-
-Opciones:
-
-1. Supabase SQL Editor: pega y ejecuta el contenido del archivo.
-2. Supabase CLI: aplica la migracion desde la carpeta del proyecto.
-
-## 4) Levantar el proyecto
-
-```bash
-npm run dev
-```
-
-## 5) Auth y perfil inicial
-
-- Ruta de login: `/auth/login`
-- Si el usuario existe en Supabase Auth y entra por primera vez, el sistema crea su fila en `profiles` con:
-  - `role = manager`
-  - `business_unit_ids = []`
-
-Despues, un usuario admin o rrhh debe asignar unidades autorizadas al manager en la tabla `profiles`.
-
-## 6) Crear primer admin (manual)
-
-Tras registrar el primer usuario en Supabase Auth, ejecuta en SQL Editor:
-
-```sql
-update public.profiles
-set role = 'admin'
-where id = '<AUTH_USER_ID>';
-```
-
-## 7) Verificaciones importantes
-
-- El esquema sigue la seccion 4 de `PORTAL_G18_SPEC.md`.
-- RLS esta activado en tablas de negocio.
-- Acceso por rol:
-  - `admin` / `rrhh`: acceso total.
-  - `manager`: acceso solo a unidades de `profiles.business_unit_ids`.
-
-## 8) Estructura recomendada del proyecto
-
-- `src/app/app/<modulo>/page.tsx`: pantalla principal del modulo.
-- `src/app/app/<modulo>/actions.ts`: server actions del modulo.
-- `src/app/app/<modulo>/*`: componentes locales solo si pertenecen a ese modulo.
-- `src/components/ui/*`: primitivas compartidas de interfaz.
-- `src/lib/auth/*`: roles, guards y bootstrap de perfil.
-- `src/lib/supabase/*`: clientes y variables de Supabase.
-- `src/lib/pdf/*`: generacion de PDFs reutilizable.
-- `supabase/migrations/*`: esquema y cambios de base de datos versionados.
-
-## 9) Patron de modulo
-
-Cada modulo nuevo debe seguir este patron minimo:
-
-1. `page.tsx` para componer la vista.
-2. `actions.ts` para mutaciones y validacion del lado servidor.
-3. componentes locales solo si no son reutilizables.
-4. si una pieza visual se repite entre modulos, moverla a `src/components/ui`.
-
-## 10) Flujo de trabajo recomendado
-
-1. Implementar el cambio en una superficie pequena y clara.
-2. Ejecutar `npm run test`.
-3. Si el cambio toca render, rutas o build output, ejecutar `npm run build`.
-4. Confirmar que no hay errores en el workspace.
-5. Hacer commit con mensaje concreto.
-6. Hacer push a `main`.
-7. Validar el deployment en Vercel.
-
-## 11) Componentes UI compartidos actuales
-
-- `src/components/ui/ModuleHeader.tsx`
-- `src/components/ui/SectionCard.tsx`
-- `src/components/ui/FilterBar.tsx`
-
-Admin ya fue refactorizado para servir como patron inicial de estructura.
-
-## Notas de modelado
-
-- Se agrega tabla `incident_types` para permitir catalogo editable de incidencias.
-- `profiles.id` referencia `auth.users.id` para integrar Supabase Auth.
-- Se incluyen seeds de `business_units`: ARIA, KAVA, SIMJATI, SHEVA_CATERING.
+## Publicación
+Vercel publica cada cambio que llega a la rama `main`. No requiere comandos de compilación (Framework: *Other*).
