@@ -12,7 +12,7 @@
       ]
     },
     {
-      "source": "/(app.js|config.js|styles.css|index.html|)",
+      "source": "/(.*\\.js|.*\\.css|index.html|)",
       "headers": [{ "key": "Cache-Control", "value": "no-cache" }]
     }
   ]

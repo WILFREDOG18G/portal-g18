@@ -35,7 +35,9 @@ header.top .in{max-width:1120px;margin:0 auto;padding:8px 16px;display:flex;gap:
 nav.tabs{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none}nav.tabs button{border:0;background:none;min-height:40px;color:var(--mut);flex:none}
 nav.tabs button[aria-current=page]{color:var(--ink);background:var(--soft)}
 .who{font-size:14px;text-align:end;line-height:1.2}.who span{display:block;font-size:12px;color:var(--mut)}
-@media(max-width:760px){header.top .in{flex-wrap:wrap}nav.tabs{order:3;width:100%}.brand span,.who{display:none}}
+@media(max-width:1180px){.who{display:none}}
+@media(max-width:900px){header.top .in{flex-wrap:wrap}nav.tabs{order:3;width:100%}.brand span{display:none}}
+@media(max-width:520px){nav.tabs button{padding:8px 10px;font-size:15px}}
 /* Tablas */
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}
 th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:start;vertical-align:middle}
@@ -69,6 +71,30 @@ table.ev td.eN{min-width:230px}.eMob{display:none}
   table.ev td.eT{grid-column:2;grid-row:1;align-self:start;font-size:17px}
   table.ev td.cA{grid-column:1/-1}
   table.ev tfoot{display:none}}
+/* Inicio */
+.units{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr))}
+.mblk{margin-top:12px}.mblk h3{font-size:13px;font-weight:600;color:var(--mut);text-transform:uppercase;letter-spacing:.06em;margin-bottom:2px}
+button.mrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;width:100%;text-align:start;border:0;border-top:1px solid var(--line);border-radius:0;background:none;padding:8px 4px;min-height:48px;font-weight:400}
+button.mrow:hover{background:var(--soft)}.mrow-t{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;line-height:1.25}.mrow-n{font-variant-numeric:tabular-nums;font-weight:600;min-width:84px;text-align:end;white-space:nowrap}
+/* Propinas */
+.seg{display:inline-flex;gap:4px;background:var(--soft);border-radius:10px;padding:3px;width:fit-content}.seg button{border:0;background:none;min-height:38px}.seg button[aria-current=page]{background:var(--card);box-shadow:var(--sh)}
+.cols2{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(420px,100%),1fr));align-items:start}
+table.res td{padding:7px 4px}table.res tr.tot td{border-top:2px solid var(--ink);font-size:17px}
+input.numi{max-width:120px;text-align:end;padding:7px 8px;font-variant-numeric:tabular-nums;margin-left:auto;display:block}
+table.dias tr.cerr td{color:var(--mut)}
+.otros{display:grid;grid-template-columns:auto 1fr 120px;gap:8px;align-items:center;margin-top:10px}.otros input.numi{max-width:none}
+@media(max-width:520px){.otros{grid-template-columns:1fr 110px}.otros>span:first-child{grid-column:1/-1}}table.dias td{white-space:nowrap}
+.sw{display:inline-flex;gap:6px;align-items:center;color:var(--ink);font-size:14px;cursor:pointer}.sw input{width:18px;height:18px;margin:0}
+ul.lst{list-style:none;margin:8px 0 0;padding:0}ul.lst li{display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 0;border-top:1px solid var(--line)}
+ul.lst li.inact{opacity:.55}
+table.prop tr.ahead td{background:var(--soft);border-bottom:0}table.prop td.pN{min-width:200px}
+@media(max-width:640px){
+  table.dias tbody tr{grid-template-columns:1fr 1fr;column-gap:10px;row-gap:4px}table.dias td{padding-inline-start:0!important}table.dias td::before{float:none;display:block;width:auto;margin:0;font-size:12px}
+  table.dias td:nth-child(-n+2)::before{display:none}table.dias td:nth-child(2){justify-self:end;align-self:center}input.numi{max-width:none;margin:0}
+  table.dias tfoot tr{display:flex;gap:12px;justify-content:space-between}
+  table.prop tbody tr{grid-template-columns:1fr auto;column-gap:10px}table.prop td{padding:0!important}table.prop td::before{display:none}
+  table.prop td:not(.pN):not(.pT){display:none}table.prop tr.ahead td{display:block!important;grid-column:1/-1;padding:6px 8px!important;border-radius:6px}
+  table.prop tr.ahead td:last-child{display:none!important}table.prop td.pN{min-width:0}table.prop tfoot{display:none}}
 /* Indicadores */
 .kpis{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(170px,100%),1fr))}
 .kpi{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
