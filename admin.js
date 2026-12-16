@@ -6,24 +6,24 @@
 const MOD = { caja: 'Caja menuda', propinas: 'Propinas', eventuales: 'Eventuales' };
 async function vistaAprobaciones() {
   const [pend, rec] = await Promise.all([
-    q(sb.from('v_reportes').select('id,modulo,unidad,semana,estado,total,solicitado_por,solicitado_en,aprobado_gg,aprobado_adm').eq('estado', 'revision').order('solicitado_en')),
-    q(sb.from('v_reportes').select('id,modulo,unidad,semana,estado,total,enviado_en').eq('estado', 'enviado').order('enviado_en', { ascending: false }).limit(10)),
+    q(sb.from('v_reportes').select('id,modulo,unidad,semana,estado,total,cuenta,solicitado_por,solicitado_en,aprobado_gg,aprobado_adm').eq('estado', 'revision').order('solicitado_en')),
+    q(sb.from('v_reportes').select('id,modulo,unidad,semana,estado,total,cuenta,enviado_en').eq('estado', 'enviado').order('enviado_en', { ascending: false }).limit(10)),
   ]);
   const mia = (r) => (S.me.rol === 'gg' ? r.aprobado_gg : r.aprobado_adm);
   return `<div class="grid"><h1>Aprobaciones</h1>
     <section class="card"><h2>Pendientes</h2>
       ${pend.length ? `<div class="scroll"><table class="stack" style="margin-top:8px"><thead><tr><th>Unidad</th><th>Módulo</th><th>Semana</th><th>Solicitado</th><th>Firmas</th><th class="n">Total</th></tr></thead><tbody>
-      ${pend.map((r) => `<tr class="click" data-id="${r.id}" data-m="${r.modulo}" data-u="${r.unidad}" data-k="${r.semana}"><td data-l="Unidad"><b>${esc(r.unidad)}</b></td><td data-l="Módulo">${MOD[r.modulo]}</td><td data-l="Semana">${semanaTxt(r.semana)}</td>
+      ${pend.map((r) => `<tr class="click" data-id="${r.id}" data-m="${r.modulo}" data-u="${r.unidad}" data-k="${r.semana}" data-c="${esc(r.cuenta || '')}"><td data-l="Unidad"><b>${esc(r.unidad)}</b></td><td data-l="Módulo">${MOD[r.modulo]}${r.cuenta ? ' → ' + esc(r.cuenta) : ''}</td><td data-l="Semana">${semanaTxt(r.semana)}</td>
         <td data-l="Solicitado">${esc(nombre(r.solicitado_por))} <span class="mut xs">${ts(r.solicitado_en)}</span></td>
         <td data-l="Firmas">${r.aprobado_gg ? '✓' : '○'} GG · ${r.aprobado_adm ? '✓' : '○'} Adm ${mia(r) ? '' : '<span class="tag">falta su firma</span>'}</td><td class="n" data-l="Total">${fm(r.total)}</td></tr>`).join('')}
       </tbody></table></div>` : '<div class="empty">No hay reportes esperando aprobación.</div>'}</section>
     <section class="card"><h2>Aprobados recientemente</h2>
-      ${rec.length ? `<div class="scroll"><table class="stack" style="margin-top:8px"><tbody>${rec.map((r) => `<tr class="click" data-id="${r.id}" data-m="${r.modulo}" data-u="${r.unidad}" data-k="${r.semana}"><td data-l="Unidad"><b>${esc(r.unidad)}</b></td><td data-l="Módulo">${MOD[r.modulo]}</td><td data-l="Semana">${semanaTxt(r.semana)}</td><td data-l="Aprobado">${ts(r.enviado_en)}</td><td class="n" data-l="Total">${fm(r.total)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Todavía no hay reportes aprobados.</div>'}</section></div>`;
+      ${rec.length ? `<div class="scroll"><table class="stack" style="margin-top:8px"><tbody>${rec.map((r) => `<tr class="click" data-id="${r.id}" data-m="${r.modulo}" data-u="${r.unidad}" data-k="${r.semana}" data-c="${esc(r.cuenta || '')}"><td data-l="Unidad"><b>${esc(r.unidad)}</b></td><td data-l="Módulo">${MOD[r.modulo]}${r.cuenta ? ' → ' + esc(r.cuenta) : ''}</td><td data-l="Semana">${semanaTxt(r.semana)}</td><td data-l="Aprobado">${ts(r.enviado_en)}</td><td class="n" data-l="Total">${fm(r.total)}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">Todavía no hay reportes aprobados.</div>'}</section></div>`;
 }
 enlazar.aprobaciones = () => {
   $$('tr[data-id]').forEach((t) => (t.onclick = () => {
     if (!MODULOS[t.dataset.m]) return toast(`${MOD[t.dataset.m]} todavía no está disponible en esta versión.`);
-    S.unidad = t.dataset.u; S.semana = t.dataset.k; S.vista = t.dataset.m; location.hash = S.vista; render();
+    S.unidad = t.dataset.u; S.semana = t.dataset.k; S.vista = t.dataset.m; S.cuenta = t.dataset.c || null; location.hash = S.vista; render();
   }));
 };
 

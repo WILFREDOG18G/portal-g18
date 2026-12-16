@@ -22,6 +22,7 @@ async function vistaConfig() {
       <div class="f2"><label>Correo desde el que sale el PDF aprobado<input data-f="correo_envio" type="email" inputmode="email" value="${esc(u.correo_envio || '')}" placeholder="gerencia@grupodieciocho.com"></label></div>
       <p class="mut xs" style="margin-top:-6px">Para enviar desde este buzón de Zoho se necesita su contraseña de aplicación guardada en Supabase como <b>ZOHO_CLAVE_${esc(u.codigo)}</b>.</p>
       <div class="f3"><label>Fondo de caja menuda (B/.)<input data-f="caja_presupuesto" inputmode="decimal" value="${num(u.caja_presupuesto)}"></label></div>
+      ${u.caja_cuentas?.length ? `<p class="mut xs" style="margin-top:-6px">Caja menuda separada por empresa: una caja semanal que se reporta a ${u.caja_cuentas.map(esc).join(' y otra a ')}, cada una con este fondo.</p>` : ''}
       ${u.maneja_propinas ? `<h3>Propinas</h3>
       <div class="f3"><label>Comisión de tarjeta (%)<input data-f="comision_tarjeta" inputmode="decimal" value="${num(u.comision_tarjeta)}"></label>
         <label>Reserva vajilla y cristalería (%)<input data-f="reserva_vajilla" inputmode="decimal" value="${num(u.reserva_vajilla)}"></label>
