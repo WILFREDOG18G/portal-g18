@@ -11,7 +11,10 @@ const norm = (s) => String(s || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toU
 const diasTxt = (i) => { const base = i.semana_trabajada || S.semana; return DK.map((k, j) => (num(i[k]) > 0 ? `${DC[j]} ${pd(addD(base, j)).getUTCDate()}` : null)).filter(Boolean).join(', '); };
 
 async function vistaEventuales() {
-  if (!S.unidad) return '<div class="card">No tiene una unidad asignada.</div>';
+  // Solo unidades que registran eventuales (SHEVA Catering no, por ahora).
+  const us = conEventuales();
+  if (!us.length) return '<div class="card">Su unidad no registra Eventuales en el portal.</div>';
+  if (!us.some((u) => u.codigo === S.unidad)) S.unidad = us[0].codigo;
   const { items } = await cargarRep('eventuales', ['nombre', 'creado_en']);
   const ed = editable(), t = totalItems();
   const suma = (f) => r2(items.filter(f).reduce((s, i) => s + num(i.total), 0));
@@ -26,7 +29,7 @@ async function vistaEventuales() {
     ${DK.map((k, j) => `<td class="n eD" data-l="${DC[j]}">${atrasado(i) ? '' : num(i[k]) ? n2(i[k]).replace('.00', '') : ''}</td>`).join('')}
     <td class="n eX" data-l="Días">${nDias(i)}</td><td class="eX" data-l="Tipo">${esc(i.tipo)}</td><td class="eX" data-l="Pago">${esc(i.forma_pago)}</td><td class="n eT" data-l="Total"><b>${n2(i.total)}</b></td>
     ${ed ? `<td class="cA"><div class="row" style="gap:4px;flex-wrap:nowrap"><button class="g i" data-ee="${i.id}">Editar</button><button class="g i d" data-ex="${i.id}" aria-label="Eliminar">✕</button></div></td>` : ''}</tr>`;
-  return `<div class="grid">${encabezado('Eventuales')}
+  return `<div class="grid">${encabezado('Eventuales', us)}
     <div class="kpis">
       <div class="kpi hero"><span>Total a pagar</span><b>${fm(t)}</b></div>
       <div class="kpi"><span>Servicios ocasionales</span><b>${fm(oc)}</b></div>
