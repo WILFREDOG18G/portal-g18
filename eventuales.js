@@ -12,7 +12,7 @@ const diasTxt = (i) => { const base = i.semana_trabajada || S.semana; return DK.
 
 async function vistaEventuales() {
   // Solo unidades que registran eventuales (SHEVA Catering no, por ahora).
-  const us = conEventuales();
+  const us = misUnidades().filter((u) => u.maneja_eventuales !== false);
   if (!us.length) return '<div class="card">Su unidad no registra Eventuales en el portal.</div>';
   if (!us.some((u) => u.codigo === S.unidad)) S.unidad = us[0].codigo;
   const { items } = await cargarRep('eventuales', ['nombre', 'creado_en']);
