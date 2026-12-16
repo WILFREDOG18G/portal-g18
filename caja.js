@@ -11,7 +11,10 @@ async function vistaCaja() {
   const porPago = {};
   items.forEach((i) => (porPago[i.forma_pago] = r2((porPago[i.forma_pago] || 0) + num(i.monto))));
   const fuera = (f) => f < S.semana || f > addD(S.semana, 6);
-  return `<div class="grid">${encabezado('Caja menuda')}
+  const cs = cuentasDe(S.unidad), cu = S.rep.cuenta ? U(S.rep.cuenta) : null;
+  const selCuenta = cs.length ? `<div class="row"><span class="sm mut">Se reporta a:</span><div class="seg" role="tablist" aria-label="Empresa a la que se reporta">${cs.map((c) => `<button data-cta="${esc(c)}" ${c === S.rep.cuenta ? 'aria-current="page"' : ''}>${esc(U(c)?.nombre || c)}</button>`).join('')}</div>
+      ${cu?.razon_social ? `<span class="sm mut">Pagos de ${esc(cu.razon_social)}</span>` : ''}</div>` : '';
+  return `<div class="grid">${encabezado('Caja menuda')}${selCuenta}
     <div class="kpis">
       <div class="kpi hero"><span>Total reembolso</span><b>${fm(t)}</b></div>
       <div class="kpi"><span>${saldo < 0 ? 'Excedente' : 'Fondo a favor'}</span><b class="${saldo < 0 ? 'bad' : ''}">${fm(Math.abs(saldo))}</b></div>
@@ -32,6 +35,7 @@ async function vistaCaja() {
 
 enlazar.caja = () => {
   enlazarSelectores();
+  $$('[data-cta]').forEach((b) => (b.onclick = () => { S.cuenta = b.dataset.cta; render(); }));
   $('#bAdd') && ($('#bAdd').onclick = () => dlgDoc());
   $$('[data-ed]').forEach((b) => (b.onclick = () => dlgDoc(S.rep.items.find((i) => i.id === b.dataset.ed))));
   $$('[data-del]').forEach((b) => (b.onclick = () => borrarDoc(S.rep.items.find((i) => i.id === b.dataset.del))));
@@ -91,7 +95,7 @@ async function pdfCaja(modo) {
     await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
     await cargarScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
   } catch (e) { return toast(e.message); }
-  const { rep, items, firmas } = S.rep, uni = U(S.unidad), e = estado();
+  const { rep, items, firmas, cuenta } = S.rep, uni = U(S.unidad), e = estado(), cu = cuenta ? U(cuenta) : null;
   const b = num(uni.caja_presupuesto), t = r2(items.reduce((s, i) => s + num(i.monto), 0)), sal = r2(b - t);
   const porPago = {}; items.forEach((i) => (porPago[i.forma_pago] = r2((porPago[i.forma_pago] || 0) + num(i.monto))));
   const f = (n) => firmas.find((x) => x.nivel === n);
@@ -102,8 +106,8 @@ async function pdfCaja(modo) {
     const base = { theme: 'grid', styles: { fontSize: fs, cellPadding: Math.max(1.5, fs / 4), lineColor: [215, 215, 215], lineWidth: 0.4, textColor: 30 },
       headStyles: { fillColor: GR, textColor: 255, fontStyle: 'bold' }, footStyles: { fillColor: GL, textColor: 20, fontStyle: 'bold' }, alternateRowStyles: { fillColor: [248, 248, 248] } };
     doc.setFillColor(...GR); doc.rect(0, 0, W, 56, 'F'); doc.setTextColor(255);
-    doc.setFontSize(15); doc.text(`Caja menuda · ${uni.nombre}`, M, 23);
-    doc.setFontSize(8.5); doc.text(uni.razon_social || 'Grupo Dieciocho', M, 37);
+    doc.setFontSize(15); doc.text(`Caja menuda · ${uni.nombre}${cu ? ' → ' + cu.nombre : ''}`, M, 23);
+    doc.setFontSize(8.5); doc.text(cu ? `Se reporta a ${cu.nombre}${cu.razon_social ? ' · ' + cu.razon_social : ''}` : uni.razon_social || 'Grupo Dieciocho', M, 37);
     doc.text(`Semana ${semanaTxt(S.semana)} · ${ESTADO[e]}`, M, 48);
     let y0 = 68;
     if (e !== 'enviado') { doc.setFontSize(9); doc.setTextColor(179, 38, 30); doc.text(e === 'revision' ? 'EN APROBACIÓN' : 'BORRADOR · PENDIENTE DE APROBACIÓN', W - M, y0, { align: 'right' }); y0 += 8; }
@@ -127,5 +131,5 @@ async function pdfCaja(modo) {
     return doc;
   };
   let doc; for (const fs of [9, 8.5, 8, 7.5, 7, 6.5, 6, 5.5]) { doc = build(fs); if (doc.getNumberOfPages() === 1) break; }
-  return entregarPdf(doc, `Caja menuda ${uni.nombre} semana ${S.semana}.pdf`, modo);
+  return entregarPdf(doc, `Caja menuda ${uni.nombre}${cu ? ' a ' + cu.nombre : ''} semana ${S.semana}.pdf`, modo);
 }
