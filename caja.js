@@ -106,7 +106,7 @@ async function pdfCaja(modo) {
     const base = { theme: 'grid', styles: { fontSize: fs, cellPadding: Math.max(1.5, fs / 4), lineColor: [215, 215, 215], lineWidth: 0.4, textColor: 30 },
       headStyles: { fillColor: GR, textColor: 255, fontStyle: 'bold' }, footStyles: { fillColor: GL, textColor: 20, fontStyle: 'bold' }, alternateRowStyles: { fillColor: [248, 248, 248] } };
     doc.setFillColor(...GR); doc.rect(0, 0, W, 56, 'F'); doc.setTextColor(255);
-    doc.setFontSize(15); doc.text(`Caja menuda · ${uni.nombre}${cu ? ' → ' + cu.nombre : ''}`, M, 23);
+    doc.setFontSize(15); doc.text(`Caja menuda · ${uni.nombre}${cu ? ' (' + cu.nombre + ')' : ''}`, M, 23); // sin flecha: la letra del PDF no la tiene
     doc.setFontSize(8.5); doc.text(cu ? `Se reporta a ${cu.nombre}${cu.razon_social ? ' · ' + cu.razon_social : ''}` : uni.razon_social || 'Grupo Dieciocho', M, 37);
     doc.text(`Semana ${semanaTxt(S.semana)} · ${ESTADO[e]}`, M, 48);
     let y0 = 68;
