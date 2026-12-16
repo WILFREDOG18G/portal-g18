@@ -56,12 +56,15 @@ async function q(p) { const { data, error } = await p; if (error) throw error; r
 // ---------- Estado ----------
 const S = {
   user: null, me: null, unidades: [], dir: new Map(),
-  unidad: null, semana: lunes(hoy()), vista: 'inicio',
+  unidad: null, semana: lunes(hoy()), vista: 'inicio', cuenta: null,
   rep: null, recovery: false,
 };
 const esAdmin = () => ['gg', 'adm'].includes(S.me?.rol);
 const nombre = (id) => (id && S.dir.get(id)?.nombre) || '—';
 const U = (c) => S.unidades.find((u) => u.codigo === c);
+// Unidades cuya caja menuda se separa por empresa (SHEVA: una caja que se reporta a ARIA y otra a KAVA).
+const cuentasDe = (c) => U(c)?.caja_cuentas || [];
+const nomMod = (m, cuenta) => MODULOS[m].t + (cuenta ? ' → ' + cuenta : '');
 const misUnidades = () => (esAdmin() ? S.unidades.filter((u) => u.activo) : S.unidades.filter((u) => u.codigo === S.me?.unidad));
 
 // ---------- Arranque y sesión ----------
@@ -184,7 +187,7 @@ function pantallaError(e) {
     <div class="row"><button class="p" onclick="location.reload()">Reintentar</button><button id="sX">Salir</button></div></div></main>`;
   $('#sX').onclick = salir;
 }
-async function salir() { try { await sb.auth.signOut(); } catch {} S.user = null; S.me = null; S.rep = null; S.prop = null; S.subP = 'semana'; S.semana = lunes(hoy()); S.vista = 'inicio'; proveedores = null; personas = null; location.hash = ''; pantallaLogin(); }
+async function salir() { try { await sb.auth.signOut(); } catch {} S.user = null; S.me = null; S.rep = null; S.prop = null; S.subP = 'semana'; S.semana = lunes(hoy()); S.vista = 'inicio'; S.cuenta = null; proveedores = null; personas = null; location.hash = ''; pantallaLogin(); }
 
 // ---------- Marco general ----------
 function marco(contenido) {
@@ -255,28 +258,35 @@ const semCorta = (k) => `${fd(k)} – ${fd(addD(k, 6))}`;
 async function vistaInicio() {
   const act = lunes(hoy()), ant = addD(act, -7);
   const us = misUnidades();
-  const reps = await q(sb.from('v_reportes').select('id,modulo,unidad,semana,estado,total').in('semana', [ant, act]));
+  const reps = await q(sb.from('v_reportes').select('id,modulo,unidad,semana,estado,total,cuenta').in('semana', [ant, act]));
   const pend = esAdmin() ? await q(sb.from('v_reportes').select('id').eq('estado', 'revision')) : [];
-  const fila = (u, m, k, et) => {
-    const r = reps.find((x) => x.unidad === u.codigo && x.modulo === m && x.semana === k);
+  const fila = (u, m, k, et, c = null) => {
+    const r = reps.find((x) => x.unidad === u.codigo && x.modulo === m && x.semana === k && (x.cuenta ?? null) === c);
     const e = r ? r.estado : 'vacio';
-    return `<button class="mrow" data-u="${u.codigo}" data-m="${m}" data-k="${k}"><span class="mrow-t"><span><b>${et}</b> <span class="mut xs">${semCorta(k)}</span></span>${chip(e)}</span><span class="mrow-n">${r ? fm(r.total) : '—'}</span></button>`;
+    return `<button class="mrow" data-u="${u.codigo}" data-m="${m}" data-k="${k}" data-c="${c || ''}"><span class="mrow-t"><span><b>${et}</b> <span class="mut xs">${semCorta(k)}</span></span>${chip(e)}</span><span class="mrow-n">${r ? fm(r.total) : '—'}</span></button>`;
   };
-  const bloque = (u, m) => `<div class="mblk"><h3>${MODULOS[m].t}</h3>${fila(u, m, act, 'Esta semana')}${fila(u, m, ant, 'Semana anterior')}</div>`;
+  const bloque = (u, m, c = null) => `<div class="mblk"><h3>${nomMod(m, c)}</h3>${fila(u, m, act, 'Esta semana', c)}${fila(u, m, ant, 'Semana anterior', c)}</div>`;
+  const cajas = (u) => (u.caja_cuentas?.length ? u.caja_cuentas.map((c) => bloque(u, 'caja', c)).join('') : bloque(u, 'caja'));
   return `<div class="grid">
     <div><h1>Hola, ${esc(S.me.nombre.split(' ')[0])}</h1><p class="mut">${new Intl.DateTimeFormat('es-PA', { timeZone: 'America/Panama', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</p></div>
     ${esAdmin() && pend.length ? `<button class="note" id="irAp" style="text-align:start;min-height:0;border-width:0 0 0 3px"><b>${pend.length} reporte${pend.length > 1 ? 's' : ''} esperando aprobación.</b> Ver aprobaciones →</button>` : ''}
     <div class="units">${us.map((u) => `<section class="card"><div class="row"><h2>${esc(u.nombre)}</h2><span class="sp"></span><span class="mut xs">Fondo de caja ${fm(u.caja_presupuesto)}</span></div>
-      ${bloque(u, 'caja')}${bloque(u, 'eventuales')}${u.maneja_propinas ? bloque(u, 'propinas') : ''}</section>`).join('')}</div></div>`;
+      ${cajas(u)}${bloque(u, 'eventuales')}${u.maneja_propinas ? bloque(u, 'propinas') : ''}</section>`).join('')}</div></div>`;
 }
 enlazar.inicio = () => {
-  $$('.mrow').forEach((t) => (t.onclick = () => { S.unidad = t.dataset.u; S.semana = t.dataset.k; S.vista = t.dataset.m; location.hash = S.vista; render(); }));
+  $$('.mrow').forEach((t) => (t.onclick = () => { S.unidad = t.dataset.u; S.semana = t.dataset.k; S.vista = t.dataset.m; S.cuenta = t.dataset.c || null; location.hash = S.vista; render(); }));
   $('#irAp') && ($('#irAp').onclick = () => { S.vista = 'aprobaciones'; location.hash = 'aprobaciones'; render(); });
 };
 
 // ---------- Reporte semanal (común a todos los módulos) ----------
 async function cargarRep(m, orden) {
-  const rep = await q(sb.from('v_reportes').select('*').eq('modulo', m).eq('unidad', S.unidad).eq('semana', S.semana).maybeSingle());
+  // En unidades con caja por empresa se trabaja una caja a la vez (la empresa elegida en S.cuenta).
+  const cs = m === 'caja' ? cuentasDe(S.unidad) : [];
+  if (cs.length && !cs.includes(S.cuenta)) S.cuenta = cs[0];
+  const cuenta = cs.length ? S.cuenta : null;
+  let qr = sb.from('v_reportes').select('*').eq('modulo', m).eq('unidad', S.unidad).eq('semana', S.semana);
+  qr = cuenta ? qr.eq('cuenta', cuenta) : qr.is('cuenta', null);
+  const rep = await q(qr.maybeSingle());
   let items = [], hist = [], firmas = [];
   if (rep) {
     let qi = sb.from(MODULOS[m].tabla).select('*').eq('reporte_id', rep.id);
@@ -287,7 +297,7 @@ async function cargarRep(m, orden) {
       q(sb.from('aprobaciones').select('*').eq('reporte_id', rep.id)),
     ]);
   }
-  S.rep = { m, rep, items, hist, firmas };
+  S.rep = { m, rep, items, hist, firmas, cuenta };
   return S.rep;
 }
 const estado = () => S.rep?.rep?.estado || 'vacio';
@@ -295,7 +305,9 @@ const editable = () => ['vacio', 'borrador'].includes(estado()) && (esAdmin() ||
 const firmo = (n) => S.rep.firmas.find((f) => f.nivel === n);
 const totalItems = () => (S.rep.m === 'propinas' ? S.prop.calc.global : r2(S.rep.items.reduce((s, i) => s + num(S.rep.m === 'caja' ? i.monto : i.total), 0)));
 async function idReporte() {
-  return S.rep.rep?.id || q(sb.rpc('abrir_reporte', { p_modulo: S.rep.m, p_unidad: S.unidad, p_semana: S.semana }));
+  const args = { p_modulo: S.rep.m, p_unidad: S.unidad, p_semana: S.semana };
+  if (S.rep.cuenta) args.p_cuenta = S.rep.cuenta;
+  return S.rep.rep?.id || q(sb.rpc('abrir_reporte', args));
 }
 
 function encabezado(titulo, us) {
@@ -348,7 +360,7 @@ function confirmar(titulo, texto, si = 'Confirmar', clase = 'p') {
 
 // ---------- Acciones del flujo (comunes) ----------
 async function solicitar() {
-  const t = totalItems(), n = S.rep.items.length, mod = MODULOS[S.rep.m].t;
+  const t = totalItems(), n = S.rep.items.length, mod = nomMod(S.rep.m, S.rep.cuenta);
   const det = S.rep.m === 'caja' ? `${n} documento${n > 1 ? 's' : ''}` : S.rep.m === 'propinas' ? `${S.prop.calc.n} colaboradores · total a pagar ${fm(S.prop.calc.pagado)}` : `${n} persona${n > 1 ? 's' : ''}`;
   if (!await confirmar('Enviar a aprobación', `Se enviará <b>${mod}</b> de <b>${esc(U(S.unidad).nombre)}</b>, semana ${semanaTxt(S.semana)}, por <b>${fm(t)}</b> (${det}).<br><br>Mientras esté en aprobación no se podrá modificar.`, 'Enviar')) return;
   const args = { p_reporte: S.rep.rep.id };
@@ -360,7 +372,7 @@ async function solicitar() {
   catch (e) { toast(msgError(e)); }
 }
 async function aprobar() {
-  if (!await confirmar('Aprobar', `Aprobar <b>${MODULOS[S.rep.m].t}</b> de <b>${esc(U(S.unidad).nombre)}</b>, semana ${semanaTxt(S.semana)}, por <b>${fm(S.rep.rep.total)}</b> como ${ROL[S.me.rol]}.`, 'Aprobar', 'ok')) return;
+  if (!await confirmar('Aprobar', `Aprobar <b>${nomMod(S.rep.m, S.rep.cuenta)}</b> de <b>${esc(U(S.unidad).nombre)}</b>, semana ${semanaTxt(S.semana)}, por <b>${fm(S.rep.rep.total)}</b> como ${ROL[S.me.rol]}.`, 'Aprobar', 'ok')) return;
   try {
     const r = await q(sb.rpc('aprobar', { p_reporte: S.rep.rep.id }));
     toast(r === 'enviado' ? 'Aprobado por ambos. El reporte quedó cerrado.' : 'Aprobado. Falta la otra firma.', 5000);
