@@ -65,6 +65,7 @@ const U = (c) => S.unidades.find((u) => u.codigo === c);
 // Unidades cuya caja menuda se separa por empresa (SHEVA: una caja que se reporta a ARIA y otra a KAVA).
 const cuentasDe = (c) => U(c)?.caja_cuentas || [];
 const nomMod = (m, cuenta) => MODULOS[m].t + (cuenta ? ' → ' + cuenta : '');
+const conEventuales = () => misUnidades().filter((u) => u.maneja_eventuales !== false);
 const misUnidades = () => (esAdmin() ? S.unidades.filter((u) => u.activo) : S.unidades.filter((u) => u.codigo === S.me?.unidad));
 
 // ---------- Arranque y sesión ----------
@@ -191,7 +192,8 @@ async function salir() { try { await sb.auth.signOut(); } catch {} S.user = null
 
 // ---------- Marco general ----------
 function marco(contenido) {
-  const tabs = [['inicio', 'Inicio'], ['caja', 'Caja menuda'], ['eventuales', 'Eventuales']];
+  const tabs = [['inicio', 'Inicio'], ['caja', 'Caja menuda']];
+  if (conEventuales().length) tabs.push(['eventuales', 'Eventuales']);
   if (misUnidades().some((u) => u.maneja_propinas)) tabs.push(['propinas', 'Propinas']);
   if (esAdmin()) tabs.push(['aprobaciones', 'Aprobaciones'], ['usuarios', 'Usuarios'], ['config', 'Configuración']);
   return `<header class="top"><div class="in">
@@ -271,7 +273,7 @@ async function vistaInicio() {
     <div><h1>Hola, ${esc(S.me.nombre.split(' ')[0])}</h1><p class="mut">${new Intl.DateTimeFormat('es-PA', { timeZone: 'America/Panama', weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</p></div>
     ${esAdmin() && pend.length ? `<button class="note" id="irAp" style="text-align:start;min-height:0;border-width:0 0 0 3px"><b>${pend.length} reporte${pend.length > 1 ? 's' : ''} esperando aprobación.</b> Ver aprobaciones →</button>` : ''}
     <div class="units">${us.map((u) => `<section class="card"><div class="row"><h2>${esc(u.nombre)}</h2><span class="sp"></span><span class="mut xs">Fondo de caja ${fm(u.caja_presupuesto)}</span></div>
-      ${cajas(u)}${bloque(u, 'eventuales')}${u.maneja_propinas ? bloque(u, 'propinas') : ''}</section>`).join('')}</div></div>`;
+      ${cajas(u)}${u.maneja_eventuales !== false ? bloque(u, 'eventuales') : ''}${u.maneja_propinas ? bloque(u, 'propinas') : ''}</section>`).join('')}</div></div>`;
 }
 enlazar.inicio = () => {
   $$('.mrow').forEach((t) => (t.onclick = () => { S.unidad = t.dataset.u; S.semana = t.dataset.k; S.vista = t.dataset.m; S.cuenta = t.dataset.c || null; location.hash = S.vista; render(); }));
